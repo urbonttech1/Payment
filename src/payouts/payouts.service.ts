@@ -29,8 +29,10 @@ import {
   PAYOUT_ACCOUNTS_REPOSITORY,
   type CuentaParaElPanel,
   type DatosBancarios,
+  type FiltroDePagos,
   type MetodoDePago,
   type MetodoDeTransferencia,
+  type PaginaDePagos,
   type PagoRegistrado,
   type Payout,
   type PayoutAccountsRepository,
@@ -227,6 +229,14 @@ export class PayoutsService {
 
   recientes(limite = 50): Promise<Payout[]> {
     return this.pagos.recientes(limite);
+  }
+
+  /**
+   * Los pagos ya hechos que cumplen un filtro (fechas, tipo, método, personas),
+   * paginados, con el total de todo lo que coincide. Sólo lee.
+   */
+  buscarPagos(filtro: FiltroDePagos, limite = 50, offset = 0): Promise<PaginaDePagos> {
+    return this.pagos.buscar(filtro, Math.min(100, Math.max(1, limite)), Math.max(0, offset));
   }
 
   // ── Interno ───────────────────────────────────────────────────────────────

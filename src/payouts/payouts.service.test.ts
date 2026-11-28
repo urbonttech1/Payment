@@ -169,3 +169,34 @@ describe('las partes que se le van a pagar', () => {
     expect(pendientesConViaje).not.toHaveBeenCalled();
   });
 });
+
+describe('buscar pagos hechos', () => {
+  function servicioCon(buscar: ReturnType<typeof vi.fn>) {
+    return new PayoutsService(
+      { CREDENTIALS_KEY: undefined } as Config,
+      {} as unknown as SplitsRepository,
+      {} as unknown as PayoutAccountsRepository,
+      { buscar } as unknown as PayoutsRepository,
+    );
+  }
+
+  it('pasa el filtro tal cual y devuelve la página con sus totales', async () => {
+    const pagina = { pagos: [], total: 12, totalCents: 34500 };
+    const buscar = vi.fn(async () => pagina);
+    const filtro = { payeeType: 'driver' as const, desde: new Date('2026-11-01T00:00:00Z') };
+
+    await expect(servicioCon(buscar).buscarPagos(filtro, 20, 40)).resolves.toBe(pagina);
+    expect(buscar).toHaveBeenCalledWith(filtro, 20, 40);
+  });
+
+  it('acota el tamaño de página y no admite un desplazamiento negativo', async () => {
+    const buscar = vi.fn(async () => ({ pagos: [], total: 0, totalCents: 0 }));
+    const servicio = servicioCon(buscar);
+
+    await servicio.buscarPagos({}, 100000, -5);
+    await servicio.buscarPagos({}, 0, 0);
+
+    expect(buscar.mock.calls[0]).toEqual([{}, 100, 0]);
+    expect(buscar.mock.calls[1]).toEqual([{}, 1, 0]);
+  });
+});

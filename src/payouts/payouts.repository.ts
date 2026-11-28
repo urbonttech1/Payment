@@ -102,6 +102,25 @@ export interface Payout {
   documentPath: string | null;
 }
 
+/** Lo que se puede pedir al buscar pagos ya hechos. Todo es opcional: sin nada, son todos. */
+export interface FiltroDePagos {
+  /** Inclusive: el primer instante que entra. */
+  desde?: Date;
+  /** Exclusivo: el primer instante que YA no entra. Así «el día 5» es [5 00:00, 6 00:00) y nada se cuenta dos veces. */
+  hasta?: Date;
+  payeeType?: TipoDeBeneficiario;
+  method?: MetodoDeTransferencia;
+  /** Sólo los pagos a estas personas. Una lista vacía es «nadie», no «todos». */
+  payeeIds?: string[];
+}
+
+/** Una página de pagos y el total de TODO lo que coincide con el filtro, no sólo de esta página. */
+export interface PaginaDePagos {
+  pagos: Payout[];
+  total: number;
+  totalCents: number;
+}
+
 export interface NuevoPago {
   payeeId: string;
   payeeType: TipoDeBeneficiario;
@@ -162,6 +181,9 @@ export interface PayoutsRepository {
 
   historial(payeeId: string, limite: number): Promise<Payout[]>;
   recientes(limite: number): Promise<Payout[]>;
+
+  /** Los pagos hechos que cumplen el filtro, del más nuevo al más viejo, y cuánto suman en total. */
+  buscar(filtro: FiltroDePagos, limite: number, offset: number): Promise<PaginaDePagos>;
 }
 
 export const PAYOUT_ACCOUNTS_REPOSITORY = Symbol('PAYOUT_ACCOUNTS_REPOSITORY');

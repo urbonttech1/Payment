@@ -66,6 +66,22 @@ const cuerpoDeEstado = z.object({
   updatedBy: z.string().min(1).max(200),
 });
 
+/**
+ * Lo que el panel puede pedir al mirar los pagos ya hechos. Los instantes llegan
+ * en ISO y el intervalo es [desde, hasta): quién decide qué es «el día 5» en la
+ * zona de operación es `urbont-api`, que es quien la conoce.
+ */
+const consultaDePagos = z.object({
+  desde: z.string().datetime().optional(),
+  hasta: z.string().datetime().optional(),
+  payeeType: z.enum(['driver', 'valet']).optional(),
+  method: z.enum(['ach', 'zelle', 'cash', 'other']).optional(),
+  /** UUIDs separados por comas. Una cadena vacía es «nadie». */
+  payeeIds: z.string().max(4000).optional(),
+  limite: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+
 @Controller('internal/payouts')
 @UseGuards(FirmaGuard)
 @UseFilters(ErroresDePagoFilter)
@@ -81,6 +97,32 @@ export class PayoutsController {
   @Get('accounts')
   cuentas() {
     return this.payouts.listarCuentas();
+  }
+
+  /** Los pagos ya hechos, filtrados y paginados, con cuánto suma todo lo que coincide. */
+  @Get('search')
+  async buscar(@Query() consulta: unknown) {
+    const c = this.parsear(consultaDePagos, consulta);
+
+    let payeeIds: string[] | undefined;
+    if (c.payeeIds !== undefined) {
+      payeeIds = c.payeeIds.split(',').map((x) => x.trim()).filter(Boolean);
+      if (payeeIds.length > 100 || payeeIds.some((id) => !uuid.safeParse(id).success)) {
+        throw new BadRequestException('payeeIds tiene que ser una lista de hasta 100 UUID.');
+      }
+    }
+
+    return this.payouts.buscarPagos(
+      {
+        desde: c.desde ? new Date(c.desde) : undefined,
+        hasta: c.hasta ? new Date(c.hasta) : undefined,
+        payeeType: c.payeeType,
+        method: c.method,
+        payeeIds,
+      },
+      c.limite,
+      c.offset,
+    );
   }
 
   /** De dónde sale lo que se le va a pagar: sus partes sin pagar, con el viaje de cada una. */

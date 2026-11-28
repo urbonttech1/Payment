@@ -4,8 +4,10 @@ import { POOL } from '../db/pool';
 import type {
   CuentaParaElPanel,
   EstadoDeCuenta,
+  FiltroDePagos,
   NuevaCuenta,
   NuevoPago,
+  PaginaDePagos,
   PagoRegistrado,
   Payout,
   PayoutAccountsRepository,
@@ -311,6 +313,45 @@ export class PgPayoutsRepository implements PayoutsRepository {
       [payeeId, Math.min(500, Math.max(1, limite))],
     );
     return rows.map(aPago);
+  }
+
+  async buscar(filtro: FiltroDePagos, limite: number, offset: number): Promise<PaginaDePagos> {
+    // Cada condición se anula sola cuando su parámetro es NULL: un único SQL para
+    // todas las combinaciones de filtros, sin construir texto a mano.
+    const donde = `
+      WHERE ($1::timestamptz IS NULL OR paid_at >= $1)
+        AND ($2::timestamptz IS NULL OR paid_at <  $2)
+        AND ($3::text IS NULL OR payee_type = $3)
+        AND ($4::text IS NULL OR method = $4)
+        AND ($5::uuid[] IS NULL OR payee_id = ANY($5::uuid[]))`;
+    const params = [
+      filtro.desde ?? null,
+      filtro.hasta ?? null,
+      filtro.payeeType ?? null,
+      filtro.method ?? null,
+      filtro.payeeIds ?? null,
+    ];
+
+    const [pagina, suma] = await Promise.all([
+      this.pool.query<FilaPago>(
+        // `id` desempata: con dos pagos en el mismo instante, sin él una página
+        // podría repetir uno y saltarse otro.
+        `SELECT ${COLUMNAS_PAGO} FROM payments.payouts ${donde}
+          ORDER BY paid_at DESC, id DESC LIMIT $6 OFFSET $7`,
+        [...params, Math.min(500, Math.max(1, limite)), Math.max(0, offset)],
+      ),
+      this.pool.query<{ total: number; total_cents: string }>(
+        `SELECT COUNT(*)::int AS total, COALESCE(SUM(amount_cents), 0)::bigint AS total_cents
+           FROM payments.payouts ${donde}`,
+        params,
+      ),
+    ]);
+
+    return {
+      pagos: pagina.rows.map(aPago),
+      total: suma.rows[0].total,
+      totalCents: Number(suma.rows[0].total_cents),
+    };
   }
 
   async recientes(limite: number): Promise<Payout[]> {
