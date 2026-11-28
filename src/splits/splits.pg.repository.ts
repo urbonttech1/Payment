@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { POOL } from '../db/pool';
 import type { ProviderName } from '../providers/provider.port';
-import type { NuevaParte, SaldoPorPagar, Split, SplitsRepository } from './splits.repository';
+import type { NuevaParte, ParteConViaje, SaldoPorPagar, Split, SplitsRepository } from './splits.repository';
 
 interface Fila {
   id: string;
@@ -151,6 +151,35 @@ export class PgSplitsRepository implements SplitsRepository {
       [payeeType, payeeId],
     );
     return rows.map(aSplit);
+  }
+
+  async pendientesConViaje(payeeType: string, payeeId: string): Promise<ParteConViaje[]> {
+    // El WHERE es el de `pendientesDe`, palabra por palabra: la lista que ve
+    // quien paga tiene que sumar lo mismo que el pago.
+    const { rows } = await this.pool.query<{
+      id: string;
+      transaction_id: string;
+      ride_id: string | null;
+      kind: string;
+      amount_cents: number;
+      created_at: Date;
+    }>(
+      `SELECT s.id, s.transaction_id, t.ride_id, t.kind, s.amount_cents, s.created_at
+         FROM payments.splits s
+         JOIN payments.transactions t ON t.id = s.transaction_id
+        WHERE s.beneficiary_type = $1 AND s.beneficiary_id = $2::uuid
+          AND s.status IN ('pending','failed') AND s.amount_cents > 0
+        ORDER BY s.created_at`,
+      [payeeType, payeeId],
+    );
+    return rows.map((f) => ({
+      splitId: f.id,
+      transactionId: f.transaction_id,
+      rideId: f.ride_id,
+      kind: f.kind,
+      amountCents: f.amount_cents,
+      createdAt: f.created_at,
+    }));
   }
 
   async marcarPagadasAMano(ids: string[], payoutId: string): Promise<Split[]> {

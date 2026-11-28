@@ -22,7 +22,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { CONFIG, type Config } from '../config/config';
 import { cifrar, claveMaestra, descifrar, hayClaveMaestra } from '../config/cifrado';
-import { SPLITS_REPOSITORY, type SplitsRepository } from '../splits/splits.repository';
+import { SPLITS_REPOSITORY, type ParteConViaje, type SplitsRepository } from '../splits/splits.repository';
 import type { TipoDeBeneficiario } from '../splits/reparto';
 import {
   PAYOUTS_REPOSITORY,
@@ -103,6 +103,18 @@ export class PayoutsService {
       hasta: s.hasta,
       cuenta: porPersona.get(s.payeeId) ?? null,
     }));
+  }
+
+  /**
+   * De dónde sale lo que se le va a pagar a alguien: sus partes sin pagar, con el
+   * viaje de cada una. Sólo lee. El importe del pago NO sale de aquí sino de
+   * `pagar`, que vuelve a leer las partes en el instante de pagar; esta lista
+   * es para que quien paga vea qué está saldando.
+   */
+  async partesPendientes(payeeId: string): Promise<ParteConViaje[]> {
+    const cuenta = await this.cuentas.obtener(payeeId);
+    if (!cuenta) throw new SinCuentaDeCobroError(payeeId);
+    return this.partes.pendientesConViaje(cuenta.payeeType, payeeId);
   }
 
   // ── Dónde cobra cada uno ──────────────────────────────────────────────────

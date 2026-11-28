@@ -130,3 +130,42 @@ describe('registrar un pago manual', () => {
     await expect(servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com')).rejects.toThrow(NadaQuePagarError);
   });
 });
+
+describe('las partes que se le van a pagar', () => {
+  const viaje = {
+    splitId: 's1',
+    transactionId: 'tx-1',
+    rideId: 'ride-1',
+    kind: 'ride',
+    amountCents: 7400,
+    createdAt: new Date('2026-11-10T12:00:00Z'),
+  };
+
+  it('pide las partes con el tipo de beneficiario que dice su cuenta', async () => {
+    const pendientesConViaje = vi.fn(async () => [viaje]);
+    const servicio = new PayoutsService(
+      { CREDENTIALS_KEY: undefined } as Config,
+      { pendientesConViaje } as unknown as SplitsRepository,
+      { obtener: vi.fn(async () => cuenta) } as unknown as PayoutAccountsRepository,
+      {} as unknown as PayoutsRepository,
+    );
+
+    await expect(servicio.partesPendientes(CHOFER)).resolves.toEqual([viaje]);
+    // El tipo sale de la cuenta, no de quien pregunta: un id de chofer no puede
+    // leerse como si fuera de un valet.
+    expect(pendientesConViaje).toHaveBeenCalledWith(cuenta.payeeType, CHOFER);
+  });
+
+  it('sin cuenta de cobro no hay lista, igual que no hay pago', async () => {
+    const pendientesConViaje = vi.fn();
+    const servicio = new PayoutsService(
+      { CREDENTIALS_KEY: undefined } as Config,
+      { pendientesConViaje } as unknown as SplitsRepository,
+      { obtener: vi.fn(async () => null) } as unknown as PayoutAccountsRepository,
+      {} as unknown as PayoutsRepository,
+    );
+
+    await expect(servicio.partesPendientes(CHOFER)).rejects.toThrow(SinCuentaDeCobroError);
+    expect(pendientesConViaje).not.toHaveBeenCalled();
+  });
+});

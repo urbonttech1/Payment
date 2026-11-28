@@ -94,6 +94,15 @@ export interface SplitsRepository {
   pendientesDe(payeeType: TipoDeBeneficiario, payeeId: string): Promise<Split[]>;
 
   /**
+   * Esas mismas partes, con el viaje del que sale cada una.
+   *
+   * Es para ENSEÑAR de dónde viene lo que se va a pagar, no para calcularlo: el
+   * criterio de «pendiente» es exactamente el de `pendientesDe`, de modo que la
+   * lista del panel y el importe que salda el pago son la misma cosa.
+   */
+  pendientesConViaje(payeeType: TipoDeBeneficiario, payeeId: string): Promise<ParteConViaje[]>;
+
+  /**
    * Marca como pagadas las partes que cubre un pago manual.
    *
    * Devuelve sólo las que de verdad cambiaron: si otra sesión pagó una de ellas
@@ -102,6 +111,18 @@ export interface SplitsRepository {
    * de menos.
    */
   marcarPagadasAMano(ids: string[], payoutId: string): Promise<Split[]>;
+}
+
+/** Una parte sin pagar y el cobro de donde sale: lo que el panel enseña antes de pagar. */
+export interface ParteConViaje {
+  splitId: string;
+  transactionId: string;
+  /** El viaje del cobro. `null` en un cobro que no es de un viaje. */
+  rideId: string | null;
+  /** Qué se cobró: `ride`, `tip`, `cleaning`, `hourly_extra`… */
+  kind: string;
+  amountCents: Cents;
+  createdAt: Date;
 }
 
 /** El acumulado de una persona: lo que hay que transferirle. */

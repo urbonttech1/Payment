@@ -76,6 +76,7 @@ class RepartoEnMemoria implements SplitsRepository {
   async pendientesDe(): Promise<Split[]> {
     return this.filas.filter((f) => f.status === 'pending' || f.status === 'failed');
   }
+  async pendientesConViaje(): Promise<never[]> { return []; }
   async marcarPagadasAMano(ids: string[], payoutId: string): Promise<Split[]> {
     const tocadas: Split[] = [];
     for (const f of this.filas) {

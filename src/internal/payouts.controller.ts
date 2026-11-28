@@ -83,7 +83,14 @@ export class PayoutsController {
     return this.payouts.listarCuentas();
   }
 
-  /** Las partes sueltas que componen el saldo de una persona. */
+  /** De dónde sale lo que se le va a pagar: sus partes sin pagar, con el viaje de cada una. */
+  @Get(':payeeId/pending')
+  async pendientes(@Param('payeeId') payeeId: string) {
+    this.validarId(payeeId);
+    return this.payouts.partesPendientes(payeeId);
+  }
+
+  /** Los pagos que ya se le hicieron a una persona. */
   @Get(':payeeId/history')
   async historial(@Param('payeeId') payeeId: string, @Query('limite') limite?: string) {
     this.validarId(payeeId);
