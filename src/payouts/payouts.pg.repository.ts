@@ -270,7 +270,12 @@ export class PgPayoutsRepository implements PayoutsRepository {
               currency, provider, provider_ref, memo)
            VALUES ($1, $2::uuid, $3::uuid, 'payout', $4, $5, $6, NULL, $7, $8),
                   ($9, $2::uuid, $3::uuid, 'payout', 'clearing', $10, $6, NULL, $7, NULL)
-           ON CONFLICT (entry_key) DO NOTHING`,
+           -- El WHERE no es opcional: el índice único de entry_key es PARCIAL
+           -- (002_reparto.sql), y Postgres sólo lo usa como árbitro si el
+           -- ON CONFLICT repite su predicado. Sin él, cada pago manual moría con
+           -- «no unique or exclusion constraint matching the ON CONFLICT
+           -- specification» y salía como un 500 INTERNAL sin más pistas.
+           ON CONFLICT (entry_key) WHERE entry_key IS NOT NULL DO NOTHING`,
           [
             `${f.id}:payout:${cuenta}`,
             f.transaction_id,
