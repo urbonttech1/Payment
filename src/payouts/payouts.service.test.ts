@@ -89,7 +89,7 @@ describe('registrar un pago manual', () => {
   });
 
   it('el importe sale del libro, no de quien llama', async () => {
-    await servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com');
+    await servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com', { reference: 'R-1' });
 
     // 7400 + 2600. Un importe editable desde el panel sería un panel que puede
     // regalar dinero.
@@ -109,7 +109,7 @@ describe('registrar un pago manual', () => {
   });
 
   it('el período cubre desde la parte más vieja hasta la más nueva', async () => {
-    await servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com');
+    await servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com', { reference: 'R-1' });
 
     expect(recibido?.periodStart).toBeInstanceOf(Date);
     expect(recibido?.periodEnd).toBeInstanceOf(Date);
@@ -127,7 +127,40 @@ describe('registrar un pago manual', () => {
     partes = { pendientesDe: vi.fn(async () => []), saldos: vi.fn(async () => []) } as unknown as SplitsRepository;
     servicio = new PayoutsService({ CREDENTIALS_KEY: undefined } as Config, partes, cuentas, pagos);
 
-    await expect(servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com')).rejects.toThrow(NadaQuePagarError);
+    await expect(servicio.pagar(CHOFER, 'ach', 'ricardo@urbont.com', { reference: 'R-1' })).rejects.toThrow(NadaQuePagarError);
+  });
+
+  it('a una cuenta sin verificar no se le paga por ACH, en efectivo sí', async () => {
+    cuentas = { obtener: vi.fn(async () => ({ ...cuenta, status: 'pending' })) } as unknown as PayoutAccountsRepository;
+    servicio = new PayoutsService({ CREDENTIALS_KEY: undefined } as Config, partes, cuentas, pagos);
+
+    await expect(servicio.pagar(CHOFER, 'ach', 'r@urbont.com', { reference: 'R-1' })).rejects.toThrow(/no está verificada/);
+    await servicio.pagar(CHOFER, 'cash', 'r@urbont.com');
+    expect(pagos.pagarYSaldar).toHaveBeenCalledTimes(1);
+  });
+
+  it('por ACH hace falta la referencia', async () => {
+    await expect(servicio.pagar(CHOFER, 'ach', 'r@urbont.com', { reference: '  ' })).rejects.toThrow(/referencia/);
+    expect(pagos.pagarYSaldar).not.toHaveBeenCalled();
+  });
+
+  it('salda solo lo que se vio: lo que entró después queda pendiente', async () => {
+    partes = {
+      pendientesDe: vi.fn(async () => [parte('s1', 7400), { ...parte('s2', 2600), createdAt: new Date('2026-11-11T12:00:00Z') }]),
+    } as unknown as SplitsRepository;
+    servicio = new PayoutsService({ CREDENTIALS_KEY: undefined } as Config, partes, cuentas, pagos);
+
+    await servicio.pagar(CHOFER, 'ach', 'r@urbont.com', {
+      reference: 'R-1', expectedTotalCents: 7400, upTo: '2026-11-10T12:00:00.000Z',
+    });
+    expect(recibido?.amountCents).toBe(7400);
+    expect(pagos.pagarYSaldar).toHaveBeenCalledWith(expect.anything(), ['s1']);
+  });
+
+  it('si el total ya no es el que se vio, no se guarda nada', async () => {
+    await expect(servicio.pagar(CHOFER, 'ach', 'r@urbont.com', { reference: 'R-1', expectedTotalCents: 7400 }))
+      .rejects.toThrow(/no cuadra/);
+    expect(pagos.pagarYSaldar).not.toHaveBeenCalled();
   });
 });
 

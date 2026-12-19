@@ -162,9 +162,10 @@ export class PgSplitsRepository implements SplitsRepository {
       ride_id: string | null;
       kind: string;
       amount_cents: number;
+      deduction_cents: number;
       created_at: Date;
     }>(
-      `SELECT s.id, s.transaction_id, t.ride_id, t.kind, s.amount_cents, s.created_at
+      `SELECT s.id, s.transaction_id, t.ride_id, t.kind, s.amount_cents, s.deduction_cents, s.created_at
          FROM payments.splits s
          JOIN payments.transactions t ON t.id = s.transaction_id
         WHERE s.beneficiary_type = $1 AND s.beneficiary_id = $2::uuid
@@ -178,6 +179,7 @@ export class PgSplitsRepository implements SplitsRepository {
       rideId: f.ride_id,
       kind: f.kind,
       amountCents: f.amount_cents,
+      deductionCents: f.deduction_cents,
       createdAt: f.created_at,
     }));
   }

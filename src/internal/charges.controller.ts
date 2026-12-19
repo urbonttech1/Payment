@@ -69,6 +69,15 @@ const cuerpoDeCaptura = z.object({ amountCents: CENTAVOS.optional() });
 
 const CENTAVOS_0 = z.number().int().min(0).max(99_999_999);
 
+/** Un cobro de Stripe hecho fuera: solo se manda su referencia y de qué es. */
+const cuerpoExterno = z.object({
+  providerRef: z.string().regex(/^pi_[A-Za-z0-9_]{5,200}$/),
+  kind: KIND,
+  taxCents: z.number().int().min(0).max(99_999_999).optional(),
+  rideId: z.string().uuid().optional(),
+  payerId: z.string().uuid().optional(),
+});
+
 const cuerpoDeReparto = z.object({
   taxCents: CENTAVOS_0.optional(),
   valetCents: CENTAVOS_0.optional(),
@@ -173,6 +182,13 @@ export class ChargesController {
     const { transaccion, autorizacion } = await this.payments.autorizar(peticion);
 
     return aRespuesta(transaccion, autorizacion?.clientSecret);
+  }
+
+  /** Registra un cobro de Stripe que ya ocurrió fuera. No cobra nada. */
+  @Post('external')
+  @HttpCode(200)
+  async registrarExterno(@Body() body: unknown): Promise<RespuestaDeCobro> {
+    return aRespuesta(await this.payments.registrarCobroExterno(validar(cuerpoExterno, body)));
   }
 
   /** Cobra lo retenido. Con `amountCents` mayor, sube antes la autorización. */

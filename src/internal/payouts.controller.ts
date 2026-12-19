@@ -26,6 +26,8 @@ import {
 import { z } from 'zod';
 import {
   PayoutsService,
+  CuentaSinVerificarError,
+  FaltaReferenciaError,
   NadaQuePagarError,
   SinCuentaDeCobroError,
 } from '../payouts/payouts.service';
@@ -58,6 +60,9 @@ const cuerpoDePago = z.object({
   notes: z.string().max(1000).optional(),
   /** Ruta del justificante en el almacenamiento, para que le llegue al cobrador. */
   documentPath: z.string().max(500).optional(),
+  /** Lo que enseñaba el panel al pulsar: ver `pagar` en el servicio. */
+  expectedTotalCents: z.number().int().positive().optional(),
+  upTo: z.string().datetime().optional(),
   updatedBy: z.string().min(1).max(200),
 });
 
@@ -199,10 +204,15 @@ export class PayoutsController {
         reference: c.reference,
         notes: c.notes,
         documentPath: c.documentPath,
+        expectedTotalCents: c.expectedTotalCents,
+        upTo: c.upTo,
       });
     } catch (e) {
       if (e instanceof SinCuentaDeCobroError) throw new NotFoundException(e.message);
       if (e instanceof NadaQuePagarError) throw new BadRequestException(e.message);
+      if (e instanceof CuentaSinVerificarError || e instanceof FaltaReferenciaError) {
+        throw new BadRequestException(e.message);
+      }
       // El saldo cambió entre que se pintó y se pulsó: que lo vuelva a mirar.
       if (e instanceof ImporteNoCuadraError) throw new BadRequestException(e.message);
       throw e;

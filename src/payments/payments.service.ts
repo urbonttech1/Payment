@@ -73,6 +73,15 @@ export interface PeticionDeCobro {
   metadata?: Record<string, string>;
 }
 
+/** Un cobro de Stripe que `urbont-api` hizo sin pasar por aquí. */
+export interface CobroExterno {
+  providerRef: string;
+  kind: ChargeKind;
+  rideId?: string;
+  payerId?: string;
+  taxCents?: Cents;
+}
+
 @Injectable()
 export class PaymentsService {
   private readonly log = new Logger(PaymentsService.name);
@@ -378,6 +387,48 @@ export class PaymentsService {
       }
       throw e;
     }
+  }
+
+  /**
+   * Mete en el libro un cobro de Stripe que se hizo sin pasar por aquí.
+   *
+   * `urbont-api` cobra directo en Stripe cuando el flujo está apagado o este
+   * servicio no contesta. Sin fila en el libro no hay reparto, y ni el chofer ni
+   * el valet aparecen como acreedores.
+   *
+   * No se cree a quien llama: el cobro se relee en Stripe y solo entra si está
+   * cobrado, por lo que Stripe diga. No mueve dinero y repetirlo devuelve la
+   * misma fila.
+   */
+  async registrarCobroExterno(p: CobroExterno): Promise<Transaction> {
+    const previa = await this.transacciones.porReferenciaDelProveedor('stripe', p.providerRef);
+    if (previa && (previa.status === 'captured' || previa.status === 'refunded')) return previa;
+
+    const cobro = await this.registry.paraCobroExistente('stripe').getAuthorization(p.providerRef);
+    if (cobro.status !== 'captured') {
+      throw new EstadoInesperadoError(
+        `${p.providerRef} está '${cobro.status}' en Stripe: no se apunta lo que no ha entrado.`,
+      );
+    }
+    // Con captura parcial `amount` sigue siendo lo autorizado.
+    const cobrado = (cobro.raw as { amount_received?: number } | undefined)?.amount_received || cobro.amount;
+
+    const tx =
+      previa ??
+      (
+        await this.transacciones.crearSiNoExiste({
+          idempotencyKey: `externo_${p.providerRef}`,
+          provider: 'stripe',
+          kind: p.kind,
+          rideId: p.rideId ?? null,
+          payerId: p.payerId ?? null,
+          amountCents: cobrado,
+          taxCents: p.taxCents ?? 0,
+          currency: cobro.currency,
+        })
+      ).transaccion;
+
+    return this.transacciones.marcarCapturada(tx.id, p.providerRef, cobrado, cobro.chargeRef);
   }
 
   /**

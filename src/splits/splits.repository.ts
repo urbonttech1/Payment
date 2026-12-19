@@ -123,6 +123,8 @@ export interface ParteConViaje {
   kind: string;
   amountCents: Cents;
   createdAt: Date;
+  /** Penalidades ya restadas de este importe. */
+  deductionCents?: Cents;
 }
 
 /** El acumulado de una persona: lo que hay que transferirle. */

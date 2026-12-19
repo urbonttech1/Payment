@@ -780,3 +780,38 @@ describe('PaymentsService · reembolsar', () => {
     expect(transaccion.status).toBe('captured');
   });
 });
+
+describe('PaymentsService · registrar un cobro hecho fuera', () => {
+  let libro: LibroEnMemoria;
+  let stripe: ReturnType<typeof proveedorFalso>;
+  let servicio: PaymentsService;
+
+  const enStripe = (status: 'captured' | 'authorized', amount = 5000, recibido?: number) =>
+    stripe.getAuthorization.mockResolvedValue({
+      providerRef: 'pi_externo_1', provider: 'stripe', status, amount, currency: 'USD', clientSecret: 'x',
+      ...(recibido ? { raw: { amount_received: recibido } } : {}),
+    } as never);
+
+  beforeEach(() => {
+    libro = new LibroEnMemoria();
+    stripe = proveedorFalso('stripe');
+    servicio = new PaymentsService(new ProviderRegistry([stripe as never], 'stripe'), libro, new AsientosEnMemoria() as never);
+  });
+
+  it('entra como cobrado, por lo que Stripe dice que entró, y repetirlo no duplica', async () => {
+    enStripe('captured', 6000, 5000);
+    const a = await servicio.registrarCobroExterno({ providerRef: 'pi_externo_1', kind: 'ride' });
+    const b = await servicio.registrarCobroExterno({ providerRef: 'pi_externo_1', kind: 'ride' });
+
+    expect(a.status).toBe('captured');
+    expect(a.amountCents).toBe(5000);
+    expect(b.id).toBe(a.id);
+    expect(stripe.getAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it('lo que no está cobrado no entra', async () => {
+    enStripe('authorized');
+    await expect(servicio.registrarCobroExterno({ providerRef: 'pi_externo_1', kind: 'ride' })).rejects.toThrow(/no se apunta/);
+    expect(await libro.porReferenciaDelProveedor('stripe', 'pi_externo_1')).toBeNull();
+  });
+});

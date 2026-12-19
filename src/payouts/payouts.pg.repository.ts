@@ -241,7 +241,7 @@ export class PgPayoutsRepository implements PayoutsRepository {
       // no vuelve aquí, y el importe deja de cuadrar unas líneas más abajo.
       const saldadas = await cliente.query<{
         id: string; amount_cents: number; transaction_id: string;
-        beneficiary_type: string; currency: string;
+        beneficiary_type: string; currency: string; ride_id: string | null;
       }>(
         `UPDATE payments.splits s
             SET status='paid', payout_id=$2::uuid, paid_at=NOW(),
@@ -251,7 +251,7 @@ export class PgPayoutsRepository implements PayoutsRepository {
             AND s.transaction_id = t.id
             AND s.status IN ('pending','failed')
           RETURNING s.id, s.amount_cents, s.transaction_id,
-                    s.beneficiary_type, t.currency`,
+                    s.beneficiary_type, t.currency, t.ride_id`,
         [splitIds, guardado.id],
       );
 
@@ -294,7 +294,8 @@ export class PgPayoutsRepository implements PayoutsRepository {
       }
 
       await cliente.query('COMMIT');
-      return { pago: guardado, partesSaldadas: saldadas.rows.length };
+      const rideIds = [...new Set(saldadas.rows.flatMap((f) => (f.ride_id ? [f.ride_id] : [])))];
+      return { pago: guardado, partesSaldadas: saldadas.rows.length, rideIds };
     } catch (e) {
       // El ROLLBACK del camino de arriba ya cerró la transacción; este cubre
       // cualquier otro fallo. Que falle no puede tapar el error original.

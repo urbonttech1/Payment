@@ -141,6 +141,8 @@ export interface PagoRegistrado {
   pago: Payout;
   /** Cuántas partes del reparto quedaron saldadas. */
   partesSaldadas: number;
+  /** Los viajes de esas partes, para que `urbont-api` los marque pagados. */
+  rideIds?: string[];
 }
 
 export class ImporteNoCuadraError extends Error {

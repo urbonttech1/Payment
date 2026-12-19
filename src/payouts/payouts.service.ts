@@ -37,6 +37,7 @@ import {
   type Payout,
   type PayoutAccountsRepository,
   type PayoutsRepository,
+  ImporteNoCuadraError,
 } from './payouts.repository';
 
 /** Lo que el panel enseña por persona: lo que se le debe y dónde cobrarlo. */
@@ -62,6 +63,20 @@ export class NadaQuePagarError extends Error {
   constructor(payeeId: string) {
     super(`${payeeId} no tiene nada pendiente de cobro.`);
     this.name = 'NadaQuePagarError';
+  }
+}
+
+export class CuentaSinVerificarError extends Error {
+  constructor(payeeId: string) {
+    super(`La cuenta de cobro de ${payeeId} no está verificada: verifícala antes de transferir.`);
+    this.name = 'CuentaSinVerificarError';
+  }
+}
+
+export class FaltaReferenciaError extends Error {
+  constructor() {
+    super('Un pago por ACH necesita la referencia de la transferencia.');
+    this.name = 'FaltaReferenciaError';
   }
 }
 
@@ -188,15 +203,34 @@ export class PayoutsService {
     payeeId: string,
     method: MetodoDeTransferencia,
     quien: string,
-    opciones: { reference?: string; notes?: string; documentPath?: string } = {},
+    opciones: {
+      reference?: string;
+      notes?: string;
+      documentPath?: string;
+      /** El total que vio quien pagó, y hasta cuándo llegaban las partes que vio. */
+      expectedTotalCents?: number;
+      upTo?: string;
+    } = {},
   ): Promise<PagoRegistrado> {
     const cuenta = await this.cuentas.obtener(payeeId);
     if (!cuenta) throw new SinCuentaDeCobroError(payeeId);
 
-    const pendientes = await this.partes.pendientesDe(cuenta.payeeType, payeeId);
+    // A una cuenta sin revisar no se le manda dinero; en efectivo no hay cuenta que revisar.
+    if ((method === 'ach' || method === 'zelle') && cuenta.status !== 'verified') {
+      throw new CuentaSinVerificarError(payeeId);
+    }
+    if (method === 'ach' && !opciones.reference?.trim()) throw new FaltaReferenciaError();
+
+    // Solo lo que vio quien transfirió: lo que entró después queda pendiente.
+    const hasta = opciones.upTo ? Date.parse(opciones.upTo) : Number.POSITIVE_INFINITY;
+    const pendientes = (await this.partes.pendientesDe(cuenta.payeeType, payeeId))
+      .filter((p) => p.createdAt.getTime() <= hasta);
     if (pendientes.length === 0) throw new NadaQuePagarError(payeeId);
 
     const total = pendientes.reduce((a, p) => a + p.amountCents, 0);
+    if (opciones.expectedTotalCents !== undefined && opciones.expectedTotalCents !== total) {
+      throw new ImporteNoCuadraError(opciones.expectedTotalCents, total);
+    }
     const fechas = pendientes.map((p) => p.createdAt.getTime());
 
     const registrado = await this.pagos.pagarYSaldar(
